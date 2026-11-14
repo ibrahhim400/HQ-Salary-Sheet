@@ -583,16 +583,17 @@ function buildInterns(rows,sm,mainRows){
     a[3]=parseDateStr(pick(3)); a[6]=pick(6); a[7]=pick(7); a[18]=num(pick(18));
     const st=pick(4), stT=String(st==null?'':(st instanceof Date?'D':st)).trim();
     const sv=String(map[5]!==undefined?(pick(5)||''):'').trim();                       // separate 'Employee Status' column, if the tab has one
-    let notJoined=false;
+    let notJoined=false, blankSt=false;
     if(NOT_JOINED_RX.test(stT)||NOT_JOINED_RX.test(sv)){ notJoined=true; a[4]='Not Joined' }
     else if(st instanceof Date){ a[4]='Resigned'; a[5]=st }
     else { const d=parseDateStr(stT);
       if(d){ a[4]='Resigned'; a[5]=d }
       else if(/resign/i.test(stT)||/resign/i.test(sv)){ a[4]='Resigned'; META.internInfo.warn.push(`${a[1]} ${a[2]}: Resigned kintu Last Working Day paoa jay nai`) }
+      else if(!stT&&!sv&&csvRow){ notJoined=true; blankSt=true; a[4]='' }                 // Status really blank (confirmed by the CSV copy) -> not in the salary sheet
       else { a[4]='Active'; if(!stT&&!csvRow) META.internInfo.warn.push(`${a[1]} ${a[2]}: Status khali (CSV copy nai), Last Working Day thakle seta dhora hoy nai. Check koro`); if(stT&&!/^active$/i.test(stT)) META.internInfo.warn.push(`${a[1]} ${a[2]}: Status/Last Working Day bujha jay nai ("${stT}"), Active dhora hoyeche`) } }
     a[9]=a[10]=a[12]='Paid by Cheque'; a[11]='Tejgaon Branch'; a[35]=''; a._intern=true; a._row=ri+1;
     a._sheet=a.slice();
-    if(notJoined){ META.excluded.push([a,'Status: '+(NOT_JOINED_RX.test(sv)?sv:stT)+' (Intern)']); return }
+    if(notJoined){ META.excluded.push([a,blankSt?'Status blank (Intern, salary te ashbe na)':'Status: '+(NOT_JOINED_RX.test(sv)?sv:stT)+' (Intern)']); return }
     if(seen.has(a[1].toLowerCase())){                      // already in the HQ tab: keep that row (no double entry) but apply the Intern rules to it
       const ex=byCode.get(a[1].toLowerCase());
       if(ex){ ex._intern=true; ex[9]=ex[10]=ex[12]='Paid by Cheque'; ex._sheet[9]=ex._sheet[10]=ex._sheet[12]='Paid by Cheque'; ex._bankBlocked=false; META.internInfo.already.push(a[1]) }
@@ -846,6 +847,7 @@ function buildModel(rows){
       if(IS_F && INPUT_DEPT_RX.test(String(a[7]==null?'':a[7])) !== IS_I) return;   // Field tab: 'Input Business' department belongs only to the Input Business section
       if(CONFIG.EXCLUDE_IDS.map(x=>x.toLowerCase()).includes(String(a[1]).trim().toLowerCase())){ a._row=ri+1; a._sheet=a.slice(); META.excluded.push([a,'Manually excluded']); return }
       if(NOT_JOINED_RX.test(String(a[4]==null?'':a[4]).trim())){ a._row=ri+1; a._sheet=a.slice(); META.excluded.push([a,'Status: '+String(a[4]).trim()+' (salary te ashbe na)']); return }   // never in the salary sheet
+      if(!String(a[4]==null?'':a[4]).trim()){ a._row=ri+1; a._sheet=a.slice(); META.excluded.push([a,'Status blank (salary te ashbe na)']); return }   // blank Status = not in the salary sheet
       a._row=ri+1; allA.push(a);
       a._sheet=a.slice(); recalc(a,sm);
       /* Only this month's payroll: active + resigned-in-this-month. */
