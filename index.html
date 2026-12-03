@@ -138,6 +138,19 @@ tbody tr.res:hover td{background:var(--res-hover)}
 tbody tr.hold td{background:var(--hold-bg);color:var(--hold-ink)}
 tbody tr.hold:hover td{background:var(--hold-hover)}
 tbody tr.hold td:first-child:before{content:"HOLD";display:inline-block;margin-right:6px;padding:0 5px;border-radius:4px;background:var(--hold-ink);color:var(--hold-bg);font-size:10px;font-weight:700}
+.combo{position:relative}
+.combodd{position:absolute;z-index:30;top:100%;left:0;min-width:100%;max-height:260px;overflow:auto;background:var(--card);border:1px solid var(--line);border-radius:8px;box-shadow:0 6px 18px rgba(0,0,0,.18);margin-top:2px}
+.combodd .opt{padding:7px 10px;cursor:pointer;font-size:13px;white-space:nowrap}
+.combodd .opt:hover,.combodd .opt.on{background:var(--h-ta,#dcf2f2)}
+.combodd .none{padding:8px 10px;color:var(--muted);font-size:13px}
+.holdsel{padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--ink)}
+.namebox{margin:0 0 6px;padding:6px 12px;border:1px solid var(--line);border-radius:8px;background:var(--card);font-size:13px;color:var(--muted)}
+.namebox b{color:var(--ink)}
+.namebox .nb{display:inline-block;padding:1px 8px;border-radius:5px;background:var(--accent);color:var(--accent-ink);font-weight:700;margin-right:6px}
+tbody td.act{outline:2px solid var(--accent);outline-offset:-2px}
+tbody tr.actrow td,tbody td.actcol{background-image:linear-gradient(rgba(31,122,61,.12),rgba(31,122,61,.12))}
+tbody tr.actrow td.c1,tbody tr.actrow td.c2{font-weight:700}
+thead th.actcol{box-shadow:inset 0 -3px 0 var(--accent);filter:brightness(.93)}
 .holdbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 .holdbar input{padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--ink)}
 .holdtbl{width:auto;margin-top:10px}.holdtbl th,.holdtbl td{padding:4px 10px;text-align:left;font-size:13px;white-space:normal}
@@ -174,7 +187,7 @@ details.map{margin-top:10px}
 
 @media print{
   tbody tr.hold td{background:#ffe9a8!important;color:#7a4b00!important;-webkit-print-color-adjust:exact;print-color-adjust:exact}
-  .holdbox{display:none!important}
+  .holdbox,.namebox{display:none!important}
   tbody tr.res td{background:#fde8e8!important;color:#9b1c1c!important;-webkit-print-color-adjust:exact;print-color-adjust:exact}
   #btnRefresh{display:none!important}
   .inputs,.inputsbox,#inbanner{display:none!important}
@@ -255,16 +268,16 @@ details.map{margin-top:10px}
     <section class="inputs" aria-label="Hold salary">
       <div>
         <b>Put an employee's salary on hold</b>
-        <div class="hint">Enter the Employee ID and a reason. The reason is placed in the Remarks column and the row is highlighted in amber.</div>
+        <div class="hint">Enter the Employee ID and a reason. Choose the Remarks column for the reason. The row is highlighted in amber.</div>
       </div>
       <div class="holdbar">
-        <input id="holdId" list="holdIds" placeholder="Employee ID" aria-label="Employee ID" autocomplete="off" style="width:150px">
-        <datalist id="holdIds"></datalist>
+        <div class="combo"><input id="holdId" placeholder="Employee ID or name" aria-label="Employee" role="combobox" aria-expanded="false" autocomplete="off" style="width:300px"><div id="holdDD" class="combodd hidden" role="listbox"></div></div>
+        <select id="holdCol" aria-label="Put the reason in column" class="holdsel"></select>
         <input id="holdWhy" placeholder="Reason" aria-label="Reason" autocomplete="off" style="width:260px">
         <button class="btn primary" id="btnHold" type="button">Hold Salary</button>
       </div>
       <div class="inputs-status" id="holdMsg" style="grid-column:1/-1"></div>
-      <div style="grid-column:1/-1"><table class="holdtbl"><thead><tr><th>Employee ID</th><th>Name</th><th>Reason</th><th></th></tr></thead><tbody id="holdList"></tbody></table></div>
+      <div style="grid-column:1/-1"><table class="holdtbl"><thead><tr><th>Employee ID</th><th>Name</th><th>Column</th><th>Reason</th><th></th></tr></thead><tbody id="holdList"></tbody></table></div>
     </section>
   </details>
 
@@ -296,6 +309,7 @@ details.map{margin-top:10px}
     <button class="btn" id="btnHide" type="button">Hide salary sheet</button>
   </div>
 
+  <div class="namebox" id="namebox" aria-live="polite">Click any cell to see its row and column here.</div>
   <div class="tablebox"><table id="tbl"></table></div>
   <details class="checks" id="checks"><summary>Data checks</summary><ul id="checkList"></ul></details>
   <div class="sign"><div>Prepared By</div><div>Checked By</div><div>Approved By</div></div>
@@ -639,13 +653,15 @@ let MANUAL={};
 /* Salary Hold: {staff code (lower case): reason}. Kept per section + salary month. The reason is shown in the Remarks column and the row turns amber. */
 let HOLD={};
 function holdKey(){ const sm=salaryMonth(); return SEC.man+'hold_'+(sm?sm.y+'-'+sm.m:'x') }
-function loadHold(){ try{ HOLD=JSON.parse(localStorage.getItem(holdKey())||'{}')||{} }catch(e){ HOLD={} } showHold() }
+function loadHold(){ try{ HOLD=JSON.parse(localStorage.getItem(holdKey())||'{}')||{} }catch(e){ HOLD={} }
+  Object.keys(HOLD).forEach(k=>{ if(typeof HOLD[k]==='string') HOLD[k]={why:HOLD[k],col:35} });    // older saves: reason only -> Remarks column
+  showHold() }
+const HOLD_TARGETS=IS_F?[[35,'Remarks from HR'],[46,'Remarks from Operations']]:[[35,'Remarks']];
 function saveHold(){ try{ if(Object.keys(HOLD).length) localStorage.setItem(holdKey(),JSON.stringify(HOLD)); else localStorage.removeItem(holdKey()) }catch(e){} touchSaved() }
 function showHold(){
   const n=Object.keys(HOLD).length, by=new Map(ALL.map(r=>[String(r[1]).trim().toLowerCase(),r]));
   $('#holdSum').textContent=n?`(${n} on hold)`:'';
-  $('#holdList').innerHTML=n?Object.entries(HOLD).map(([k,why])=>{ const r=by.get(k); return `<tr><td>${esc(r?r[1]:k.toUpperCase())}</td><td>${esc(r?r[2]:'(not in this sheet)')}</td><td>${esc(why)}</td><td><button type="button" class="btn" data-unhold="${esc(k)}">Remove</button></td></tr>` }).join(''):'<tr><td colspan="4" class="hint">No employee on hold.</td></tr>';
-  $('#holdIds').innerHTML=ALL.map(r=>`<option value="${esc(r[1])}">${esc(r[2])}</option>`).join('');
+  $('#holdList').innerHTML=n?Object.entries(HOLD).map(([k,why])=>{ const r=by.get(k); return `<tr><td>${esc(r?r[1]:k.toUpperCase())}</td><td>${esc(r?r[2]:'(not in this sheet)')}</td><td>${esc((COLS[why.col]||[''])[0])}</td><td>${esc(why.why)}</td><td><button type="button" class="btn" data-unhold="${esc(k)}">Remove</button></td></tr>` }).join(''):'<tr><td colspan="5" class="hint">No employee on hold.</td></tr>';
 }
 function holdChanged(){
   const sm=salaryMonth(); ALL.forEach(r=>recalc(r,sm)); saveHold(); showHold();
@@ -795,7 +811,7 @@ function recalc(a,sm){
   }
   if(a._intern){ a[31]=0; a._tds='intern' }                // Intern: TDS always 0
   { const m=MANUAL[String(a[1]).trim().toLowerCase()]; if(m) EDIT_COLS.forEach(c=>{ if(m[c]!==undefined) a[c]=m[c] }) }   // typed in the sheet wins
-  { const h=HOLD[String(a[1]).trim().toLowerCase()]; a._hold=h!==undefined; if(a._hold) a[35]=h }   // Salary Hold: reason goes to the Remarks column
+  { const h=HOLD[String(a[1]).trim().toLowerCase()]; a._hold=h!==undefined; if(a._hold){ a[h.col]=h.why; a._holdCol=h.col; a._holdWhy=h.why } }   // Salary Hold: reason goes to the chosen Remarks column
   if(sm) a[19]=sm.days;                                   // Month Days = days of the selected salary month (auto)
   const S=num(a[18]), T=num(a[19])||1, W=num(a[22]);
   a[14]=S*0.6; a[15]=a[14]/2; a[16]=S*0.05; a[17]=S*0.05;
@@ -911,6 +927,21 @@ function generateSalary(quiet){
   if(quiet!==true) $('#sheetArea').scrollIntoView({behavior:'smooth',block:'start'});
   saveWork();
 }
+/* ---- active cell marker (like Excel's name box): current row + column are highlighted, name box shows 'Staff Code Name - Column' ---- */
+let ACT=null;
+function setActive(td){ if(!td||td.dataset.c===undefined||!td.closest('#tbl tbody')) return; const tr=td.parentElement; if(!tr.dataset.code) return; if(ACT&&ACT.code===tr.dataset.code&&ACT.c===td.dataset.c) return; ACT={code:tr.dataset.code,c:td.dataset.c}; applyActive() }
+function applyActive(){
+  const t=$('#tbl'); t.querySelectorAll('.act,.actrow,.actcol').forEach(e=>e.classList.remove('act','actrow','actcol'));
+  const nb=$('#namebox'); if(!ACT){ nb.textContent='Click any cell to see its row and column here.'; return }
+  const tr=[...t.querySelectorAll('tbody tr[data-code]')].find(x=>x.dataset.code===ACT.code), th=t.querySelector(`thead th[data-hc="${ACT.c}"]`);
+  const td=tr&&[...tr.children].find(x=>x.dataset.c===ACT.c);
+  if(!tr||!td){ ACT=null; nb.textContent='Click any cell to see its row and column here.'; return }
+  tr.classList.add('actrow'); t.querySelectorAll(`tbody td[data-c="${ACT.c}"]`).forEach(x=>x.classList.add('actcol')); td.classList.add('act'); if(th) th.classList.add('actcol');
+  const colName=th?(th.querySelector('span')||th).textContent.trim():'';
+  nb.innerHTML=`<span class="nb">${esc(tr.children[1].textContent.trim())}</span><b>${esc(tr.children[2].textContent.trim())}</b> &middot; Column: <b>${esc(colName)}</b>`;
+}
+document.addEventListener('click',e=>setActive(e.target.closest('#tbl tbody td')));
+document.addEventListener('focusin',e=>setActive(e.target.closest('#tbl tbody td')));
 function hideSalary(note){ Object.keys(colFilters).forEach(k=>delete colFilters[k]); GENERATED=false; $('#tbl').innerHTML=''; $('#cards').innerHTML=''; showGenState(note); saveWork() }
 $('#btnGenerate').onclick=()=>generateSalary();
 $('#btnHide').onclick=()=>hideSalary();
@@ -1028,21 +1059,21 @@ function render(){
   const XC=PREV?[`${prevLabel()} Final Payable`,'Change Reason']:[];
   if(XC.length) h+=`<th colspan="2" class="g-cmp"><span class="glabel">Comparison with ${esc(prevLabel())}</span></th>`;
   h+='</tr><tr class="h">';
-  ORDER.forEach(i=>{ const l=COLS[i][0]; h+=`<th class="${(i<3?'sticky c'+i:'')+(GKEY[i]?' h-'+GKEY[i]:'')}"><div class="hcell"><span>${esc(l)}</span><button type="button" class="fbtn${colFilters[i]?' on':''}" data-c="${i}" aria-label="Filter: ${esc(l)}" aria-haspopup="true" title="Filter">${colFilters[i]?'&#9660;':'&#9662;'}</button></div></th>` });
-  XC.forEach(l=>{ h+=`<th class="h-cmp"><div class="hcell"><span>${esc(l)}</span></div></th>` });
+  ORDER.forEach(i=>{ const l=COLS[i][0]; h+=`<th data-hc="${i}" class="${(i<3?'sticky c'+i:'')+(GKEY[i]?' h-'+GKEY[i]:'')}"><div class="hcell"><span>${esc(l)}</span><button type="button" class="fbtn${colFilters[i]?' on':''}" data-c="${i}" aria-label="Filter: ${esc(l)}" aria-haspopup="true" title="Filter">${colFilters[i]?'&#9660;':'&#9662;'}</button></div></th>` });
+  XC.forEach((l,j)=>{ h+=`<th data-hc="x${j}" class="h-cmp"><div class="hcell"><span>${esc(l)}</span></div></th>` });
   h+='</tr></thead>';
 
   /* body */
   let b='<tbody>';
   if(!rows.length) b+=`<tr><td colspan="${NCOL}" class="empty">Kono row nei.</td></tr>`;
   rows.forEach(r=>{
-    b+=r._hold?'<tr class="hold">':(isResigned(r)?'<tr class="res">':'<tr>');
+    b+=`<tr data-code="${esc(r[1])}"${r._hold?' class="hold"':(isResigned(r)?' class="res"':'')}>`;
     ORDER.forEach(i=>{
       const t=COLS[i][1], v=r[i]; let cls=[], txt='';
       if(i<3) cls.push('sticky','c'+i);
       if(EDIT_COLS.includes(i)){
         const mm=MANUAL[String(r[1]).trim().toLowerCase()], set=mm&&mm[i]!==undefined;
-        if(TEXT_COLS.includes(i)) b+=`<td class="edit" data-c="${i}"><input class="cellin txt${set?' set':''}" type="text" autocomplete="off" data-code="${esc(r[1])}" data-c="${i}" value="${esc(v==null?'':String(v))}" ${i===35&&r._hold?' readonly title="Salary on hold - change or remove it in the Hold Salary box"':''} placeholder="${esc(COLS[i][0])}" aria-label="${esc(COLS[i][0])} - ${esc(r[1])}"></td>`;
+        if(TEXT_COLS.includes(i)) b+=`<td class="edit" data-c="${i}"><input class="cellin txt${set?' set':''}" type="text" autocomplete="off" data-code="${esc(r[1])}" data-c="${i}" value="${esc(v==null?'':String(v))}" ${r._hold&&i===r._holdCol?' readonly title="Salary on hold - change or remove it in the Hold Salary box"':''} placeholder="${esc(COLS[i][0])}" aria-label="${esc(COLS[i][0])} - ${esc(r[1])}"></td>`;
         else b+=`<td class="num edit" data-c="${i}"><input class="cellin${set?' set':''}" inputmode="decimal" autocomplete="off" data-code="${esc(r[1])}" data-c="${i}" value="${num(v)?esc(String(num(v))):''}" placeholder="0" aria-label="${esc(COLS[i][0])} - ${esc(r[1])}"></td>`;
         return;
       }
@@ -1062,7 +1093,7 @@ function render(){
   /* foot */
   const f='<tfoot>'+footHtml(rows)+'</tfoot>';
 
-  $('#tbl').innerHTML=h+b+f;
+  $('#tbl').innerHTML=h+b+f; applyActive();
   syncFilterUi();
   const gh=document.querySelector('#tbl thead tr.g'); if(gh) $('#tbl').style.setProperty('--g-h',gh.offsetHeight+'px');
 }
@@ -1219,7 +1250,7 @@ function runChecks(){
     const o=r._sheet||[];
     if(r[4]==='Resigned' && !r[5]) L.push(`${r[1]} ${r[2]}: Resigned kintu Last Working Day nei`);
   });
-  ALL.filter(r=>r._hold).forEach(r=>L.push(`${r[1]} ${r[2]}: Salary on HOLD - ${r[35]}`));
+  ALL.filter(r=>r._hold).forEach(r=>L.push(`${r[1]} ${r[2]}: Salary on HOLD - ${r._holdWhy}`));
   ALL.filter(r=>r._resignLater).forEach(r=>L.push(`${r[1]} ${r[2]}: Last Working Day ${fmtDate(r._resignLater)} porer mase, tai ei masher salary sheet e Active (full month) dekhano hoyeche`));
   ALL.filter(r=>r._tds==='file').forEach(r=>L.push(`${r[1]} ${r[2]}: TDS Adjustment File theke ${fmtMoney(r[31])} (auto hisab ${fmtMoney(r._tdsAuto)})`));
   if(META.internInfo){ L.push(`Intern tab: ${META.internInfo.n} jon notun + ${META.internInfo.already.length} jon age-i HQ tab e chilo (double hoy nai). Intern rule: Bank = Paid by Cheque, TDS = 0`); META.internInfo.warn.forEach(w=>L.push(w)) }
@@ -1609,16 +1640,37 @@ $('#btnTemplate').onclick=()=>{
   setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},1000);
 };
 showInputInfo();
+let holdSel=null;                      // staff code picked from the dropdown
+$('#holdCol').innerHTML=HOLD_TARGETS.map(([c,l])=>`<option value="${c}">${esc(l)}</option>`).join('');
+function holdOptions(q){
+  q=String(q||'').toLowerCase().trim(); const dd=$('#holdDD');
+  const list=ALL.filter(r=>!q||(String(r[1])+' '+String(r[2])).toLowerCase().includes(q)).slice(0,60);
+  dd.innerHTML=list.length?list.map(r=>`<div class="opt" role="option" data-code="${esc(r[1])}"><b>${esc(r[1])}</b> &mdash; ${esc(r[2])}</div>`).join(''):'<div class="none">No employee found</div>';
+  dd.classList.remove('hidden'); $('#holdId').setAttribute('aria-expanded','true');
+}
+function holdClose(){ $('#holdDD').classList.add('hidden'); $('#holdId').setAttribute('aria-expanded','false') }
+function holdPick(code){ const r=ALL.find(x=>String(x[1])===code); if(!r) return; holdSel=String(r[1]); $('#holdId').value=`${r[1]} \u2014 ${r[2]}`; holdClose(); $('#holdWhy').focus() }
+$('#holdId').addEventListener('focus',()=>{ if(!holdSel) holdOptions($('#holdId').value) });
+$('#holdId').addEventListener('input',()=>{ holdSel=null; holdOptions($('#holdId').value) });
+$('#holdId').addEventListener('keydown',e=>{
+  const dd=$('#holdDD'), ops=[...dd.querySelectorAll('.opt')]; let i=ops.findIndex(o=>o.classList.contains('on'));
+  if(e.key==='ArrowDown'||e.key==='ArrowUp'){ e.preventDefault(); if(dd.classList.contains('hidden')) holdOptions($('#holdId').value); else { if(i>=0) ops[i].classList.remove('on'); i=e.key==='ArrowDown'?Math.min(i+1,ops.length-1):Math.max(i-1,0); if(ops[i]){ ops[i].classList.add('on'); ops[i].scrollIntoView({block:'nearest'}) } } }
+  else if(e.key==='Enter'&&!dd.classList.contains('hidden')){ e.preventDefault(); const o=ops[i>=0?i:(ops.length===1?0:-1)]; if(o) holdPick(o.dataset.code) }
+  else if(e.key==='Escape') holdClose();
+});
+$('#holdDD').addEventListener('mousedown',e=>{ const o=e.target.closest('.opt'); if(o){ e.preventDefault(); holdPick(o.dataset.code) } });
+document.addEventListener('mousedown',e=>{ if(!e.target.closest('.combo')) holdClose() });
 $('#btnHold').onclick=()=>{
-  const id=$('#holdId').value.trim(), why=$('#holdWhy').value.trim(), msg=$('#holdMsg');
+  const typed=$('#holdId').value.trim(), why=$('#holdWhy').value.trim(), msg=$('#holdMsg');
   const bad=t=>{ msg.className='inputs-status'; msg.innerHTML=`<span style="color:var(--bad)">${esc(t)}</span>` };
   if(!ALL.length) return bad('Sync the data first.');
-  if(!id) return bad('Enter the Employee ID.');
-  const row=ALL.find(r=>String(r[1]).trim().toLowerCase()===id.toLowerCase());
-  if(!row) return bad(`${id} is not in this salary sheet.`);
+  if(!typed) return bad('Select the employee.');
+  const key=(holdSel||typed.split(/\s+[\u2014-]\s+/)[0]).trim().toLowerCase();
+  const row=ALL.find(r=>String(r[1]).trim().toLowerCase()===key);
+  if(!row) return bad(`${typed} is not in this salary sheet. Pick an employee from the list.`);
   if(!why) return bad('Enter the reason.');
-  HOLD[String(row[1]).trim().toLowerCase()]=why;
-  $('#holdId').value=''; $('#holdWhy').value=''; msg.className='inputs-status ok'; msg.textContent=`${row[1]} ${row[2]}: salary put on hold.`;
+  HOLD[key]={why,col:+$('#holdCol').value||35};
+  holdSel=null; $('#holdId').value=''; $('#holdWhy').value=''; msg.className='inputs-status ok'; msg.textContent=`${row[1]} ${row[2]}: salary put on hold (${COLS[HOLD[key].col][0]}).`;
   holdChanged();
 };
 $('#holdWhy').addEventListener('keydown',e=>{ if(e.key==='Enter'){ e.preventDefault(); $('#btnHold').click() } });
