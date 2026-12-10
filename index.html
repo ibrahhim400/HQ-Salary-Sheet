@@ -327,7 +327,7 @@ details.map{margin-top:10px}
 const SECTION=(()=>{ let s=null; try{ const h=(location.hash||'').toLowerCase(); if(h==='#field'||h==='#hq'||h==='#input') s=h.slice(1); else s=localStorage.getItem('wegro_section') }catch(e){} return (s==='field'||s==='input')?s:'hq' })();
 const IS_F=SECTION!=='hq';                      // Field format (TA/DA + Mobile Bill) is used by 'field' and 'input'
 const IS_I=SECTION==='input';                   // Input Business = Field tab rows whose Department is 'Input Business'
-const INPUT_DEPT_RX=/^\s*input\s*business\s*$/i;
+const INPUT_DEPT_RX=/input\s*business/i;
 try{ localStorage.setItem('wegro_section',SECTION) }catch(e){}
 const SEC=IS_I?{label:'Input Business Salary Sheet',sub:'Input Business',file:'Input_Business',gid:'1169921246',work:'wegro_input_work_v1',man:'wegro_input_manual_',snap:'wegro_input_snap_'}
       :IS_F?{label:'Field Salary Sheet',sub:'Field Operations',file:'Field',gid:'1169921246',work:'wegro_field_work_v1',man:'wegro_field_manual_',snap:'wegro_field_snap_'}
@@ -842,7 +842,7 @@ function buildModel(rows){
   if(!$('#salMonth').value) $('#salMonth').value = monthFromText(META.title) || new Date().toISOString().slice(0,7);
   { const q=salaryMonth(); if(q) META.title=`${SEC.label} For The Month ${MONTHS[q.m]}-${q.y}`; }
   META.mapped=found; META.mapInfo=info; META.heads=heads; META.missingCols=missing;
-  const sm=salaryMonth(), out=[], allA=[]; setMonthLabels(sm); META.excluded=[]; META.month=sm; META.bankConflicts=[]; META.dupAccounts=[]; META.noAccount=[]; META.sciAcct=[]; META.fromCsv=[];
+  const sm=salaryMonth(), out=[], allA=[]; setMonthLabels(sm); META.excluded=[]; META.deptSeen={}; META.month=sm; META.bankConflicts=[]; META.dupAccounts=[]; META.noAccount=[]; META.sciAcct=[]; META.fromCsv=[];
   rows.forEach((row,ri)=>{
     if(hr>=0 && ri<=hr) return;
     const code=g(ri,map[1]), name=g(ri,map[2]);
@@ -861,6 +861,7 @@ function buildModel(rows){
       });
       if(!IS_F) a[11]='Tejgaon Branch';           // HQ: Branch is always Tejgaon Branch (Field: Branch Name column of the Field tab)
       [35,46,47].forEach(k=>{ if(k<NCOL) a[k]='' });   // Remarks / Status are hand inputs (never pulled from the sheet)
+      if(IS_F){ const dn=String(a[7]==null?'':a[7]).trim()||'(blank)'; META.deptSeen[dn]=(META.deptSeen[dn]||0)+1 }
       if(IS_F && INPUT_DEPT_RX.test(String(a[7]==null?'':a[7])) !== IS_I) return;   // Field tab: 'Input Business' department belongs only to the Input Business section
       if(CONFIG.EXCLUDE_IDS.map(x=>x.toLowerCase()).includes(String(a[1]).trim().toLowerCase())){ a._row=ri+1; a._sheet=a.slice(); META.excluded.push([a,'Manually excluded']); return }
       if(NOT_JOINED_RX.test(String(a[4]==null?'':a[4]).trim())){ a._row=ri+1; a._sheet=a.slice(); META.excluded.push([a,'Status: '+String(a[4]).trim()+' (salary te ashbe na)']); return }   // never in the salary sheet
@@ -952,7 +953,10 @@ function ingest(){
   $('#banner').innerHTML='';
   ALL=buildModel(RAW);
   if(!IS_F){ const sm=salaryMonth(); const iv=buildInterns(INTERN_RAW,sm,ALL); ALL=[...ALL,...iv]; ALL.forEach((a,i)=>{ a[0]=i+1; a._sheet[0]=i+1 }) }
-  if(!ALL.length) throw new Error('Kono employee row paoa jay nai. Sheet er gid ('+CONFIG.GID+') ba salary month thik ache ki?');
+  if(!ALL.length){
+    let more=''; if(IS_F&&META.deptSeen&&Object.keys(META.deptSeen).length){ more=' Field tab e paoa department: '+Object.entries(META.deptSeen).sort((x,y)=>y[1]-x[1]).slice(0,12).map(([k,v])=>`${k} (${v})`).join(', ')+'.'+(IS_I?' Input Business section e shudhu "Input Business" department er employee ashe.':'') }
+    const ex=(META.excluded||[]).length; if(ex) more+=` ${ex} jon employee bad geche (Data checks e dekho).`;
+    throw new Error('Kono employee row paoa jay nai. Sheet er gid ('+CONFIG.GID+') ba salary month thik ache ki?'+more) }
   $('#company').textContent=META.company; $('#title').textContent=META.title; document.title=META.company+' - '+META.title;
   if(INTERN_ERR) $('#banner').insertAdjacentHTML('beforeend',`<div class="banner bad"><b>Intern tab sync hoy nai</b> (${esc(INTERN_ERR)}). Salary sheet e shudhu HQ tab er employee ache.</div>`);
   else if(META.internInfo&&META.internInfo.missing.length) $('#banner').insertAdjacentHTML('beforeend',`<div class="banner warn">Intern tab e ei column paoa jay nai: <b>${META.internInfo.missing.map(esc).join(', ')}</b>. Tab e paoa header: ${esc((META.internInfo.heads||[]).join(' | ')||'(kono header nai)')}${META.internInfo.csvErr?'<br><b>CSV copy load hoy nai</b> ('+esc(META.internInfo.csvErr)+'): typed column (date/number) er header ta tai paoa jachche na.':''}</div>`);
